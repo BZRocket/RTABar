@@ -4,15 +4,19 @@ A macOS menu bar app that shows a real-time analyzer (RTA) and a stereo level
 meter for the audio on your Mac. Click the menu bar icon for a dropdown, or pop
 it out into its own window.
 
+Inspired by, and works nicely with, FineTune (https://github.com/ronitsingh10/FineTune).
+
+This app is almost entirely vibe coded, and I made it because I wanted it. If you want to use it, here you go!
+
 - **Sources:** system audio (Core Audio tap), any output device (tap), or any
-  input device (BlackHole, microphones, audio interfaces), with channel-pair
+  input device, with channel-pair
   selection for multi-channel devices.
 - **Level meter:** absolute dBFS peak, RMS and peak hold, with headroom shown
   above 0 dBFS. Output sources can be measured pre- or post-volume control.
 - **RTA:** 8192-point FFT, raw bins or 1/24 to 1-octave bands, smoothing,
   peak hold, slope compensation, adjustable range and dB offset, bars / line /
   filled styles, custom colors.
-- **Doesn't alter your audio.** It only listens.
+- Only meters audio, doesn't modify it.
 
 ## Requirements
 
