@@ -12,6 +12,9 @@ enum SettingsKey {
     static let rtaStyle = "rtaStyle"
     static let rtaHex = "rtaHex"
     static let popOutOnTop = "popOutOnTop"
+    static let meterMinDB = "meterMinDB"
+    static let meterHold = "meterHold"
+    static let meterResponse = "meterResponse"
 }
 
 enum SettingsDefault {
@@ -26,6 +29,9 @@ enum SettingsDefault {
     static let rtaStyle = "filled"   // bars | line | filled
     static let rtaHex = "9B59B6"
     static let popOutOnTop = false
+    static let meterMinDB = -60.0     // bottom of the level meter, dBFS
+    static let meterHold = 1.5        // peak hold seconds; 0 = off
+    static let meterResponse = 0.3    // RMS averaging time constant, seconds
 }
 
 struct AccentPreset: Identifiable {

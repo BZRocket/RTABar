@@ -1,10 +1,16 @@
 import CoreAudio
 import SwiftUI
 
-/// Page for choosing what to analyze: system audio, an output device, or an input device.
+/// Page for choosing what to analyze. Outputs (system audio and output devices)
+/// and inputs are on separate tabs.
 struct SourcePickerView: View {
+    private enum Tab {
+        case output, input
+    }
+
     @EnvironmentObject private var model: AppModel
     @AppStorage(SettingsKey.accentHex) private var accentHex = SettingsDefault.accentHex
+    @State private var tab: Tab = .output
 
     private var accent: Color { Color(hex: accentHex) }
 
@@ -19,56 +25,115 @@ struct SourcePickerView: View {
                 Spacer()
             }
 
+            tabBar
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if model.selection.kind != .inputDevice {
-                        section("Measure level") {
-                            Picker("Measure level", selection: Binding(
-                                get: { model.monitorPoint },
-                                set: { model.setMonitorPoint($0) }
-                            )) {
-                                Text("Pre-volume").tag(MonitorPoint.pre)
-                                Text("Post-volume").tag(MonitorPoint.post)
-                            }
-                            .pickerStyle(.segmented)
-                            .labelsHidden()
-
-                            Text("Pre-volume is the digital signal before the output device's volume control. Post-volume applies that volume (and mute), which is closer to what you hear.")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-
-                    section("System") {
-                        SourceRow(
-                            icon: "speaker.wave.3.fill",
-                            title: "System Audio",
-                            detail: "Everything playing on this Mac",
-                            selected: model.selection.kind == .system,
-                            accent: accent
-                        ) {
-                            model.selectSystem()
-                        }
-                    }
-
-                    section("Output devices (audio playing to a device)") {
-                        ForEach(model.devices.outputDevices) { device in
-                            deviceRow(device, kind: .outputDevice)
-                        }
-                    }
-
-                    section("Input devices (BlackHole, mics, interfaces)") {
-                        ForEach(model.devices.inputDevices) { device in
-                            deviceRow(device, kind: .inputDevice)
-                        }
+                    if tab == .output {
+                        outputContent
+                    } else {
+                        inputContent
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(16)
+        .onAppear {
+            // Open on the tab that holds the current source.
+            tab = model.selection.kind == .inputDevice ? .input : .output
+        }
     }
+
+    // MARK: - Tabs
+
+    private var tabBar: some View {
+        HStack(spacing: 4) {
+            tabButton(.output, title: "Outputs", icon: "speaker.wave.2.fill")
+            tabButton(.input, title: "Inputs", icon: "mic.fill")
+        }
+        .padding(3)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.07)))
+    }
+
+    private func tabButton(_ value: Tab, title: String, icon: String) -> some View {
+        Button {
+            tab = value
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                Text(title)
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .foregroundStyle(tab == value ? Color.primary : Color.secondary)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(tab == value ? Color.white.opacity(0.14) : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Outputs tab
+
+    @ViewBuilder
+    private var outputContent: some View {
+        section("Measure level") {
+            Picker("Measure level", selection: Binding(
+                get: { model.monitorPoint },
+                set: { model.setMonitorPoint($0) }
+            )) {
+                Text("Pre-volume").tag(MonitorPoint.pre)
+                Text("Post-volume").tag(MonitorPoint.post)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            Text("Pre-volume is the digital signal before the output device's volume control. Post-volume applies that volume (and mute), which is closer to what you hear.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+
+        section("System") {
+            SourceRow(
+                icon: "speaker.wave.3.fill",
+                title: "System Audio",
+                detail: "Everything playing on this Mac",
+                selected: model.selection.kind == .system,
+                accent: accent
+            ) {
+                model.selectSystem()
+            }
+        }
+
+        section("Output devices") {
+            ForEach(model.devices.outputDevices) { device in
+                deviceRow(device, kind: .outputDevice)
+            }
+        }
+    }
+
+    // MARK: - Inputs tab
+
+    @ViewBuilder
+    private var inputContent: some View {
+        section("Input devices (BlackHole, mics, interfaces)") {
+            if model.devices.inputDevices.isEmpty {
+                Text("No input devices found.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(model.devices.inputDevices) { device in
+                deviceRow(device, kind: .inputDevice)
+            }
+        }
+    }
+
+    // MARK: - Rows
 
     @ViewBuilder
     private func deviceRow(_ device: AudioDeviceInfo, kind: SourceSelection.Kind) -> some View {

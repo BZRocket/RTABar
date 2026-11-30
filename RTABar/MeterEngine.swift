@@ -33,6 +33,20 @@ final class MeterAccumulator: @unchecked Sendable {
     }
 }
 
+/// Level meter settings read from UserDefaults (written by the settings page).
+struct MeterConfig {
+    var holdSeconds = SettingsDefault.meterHold
+    var rmsSeconds = SettingsDefault.meterResponse
+
+    static func load() -> MeterConfig {
+        let d = UserDefaults.standard
+        var c = MeterConfig()
+        if d.object(forKey: SettingsKey.meterHold) != nil { c.holdSeconds = d.double(forKey: SettingsKey.meterHold) }
+        if d.object(forKey: SettingsKey.meterResponse) != nil { c.rmsSeconds = d.double(forKey: SettingsKey.meterResponse) }
+        return c
+    }
+}
+
 /// Displayed state for one meter channel, in dBFS.
 struct MeterChannel: Equatable {
     static let floorDB: Double = -120
@@ -43,13 +57,16 @@ struct MeterChannel: Equatable {
     var rmsPower: Double = 0
     var holdAge: Double = 0
 
-    mutating func update(peak: Float, sumSq: Double, frames: Int, dt: Double) {
+    mutating func update(
+        peak: Float, sumSq: Double, frames: Int, dt: Double,
+        holdSeconds: Double = 1.5, rmsSeconds: Double = 0.3
+    ) {
         let floor = MeterChannel.floorDB
         let instPeakDB = peak > 0 ? max(floor, 20 * log10(Double(peak))) : floor
         let meanSq = frames > 0 ? sumSq / Double(frames) : 0
 
-        // RMS: smooth the power with a ~300 ms time constant.
-        let alpha = 1 - exp(-dt / 0.3)
+        // RMS: smooth the power over time (the "RMS response" setting).
+        let alpha = 1 - exp(-dt / max(0.01, rmsSeconds))
         rmsPower += (meanSq - rmsPower) * alpha
         if rmsPower < 1e-14 { rmsPower = 0 }
         rmsDB = rmsPower > 0 ? max(floor, 10 * log10(rmsPower)) : floor
@@ -57,13 +74,13 @@ struct MeterChannel: Equatable {
         // Peak: instant attack, 30 dB/s release.
         peakDB = max(instPeakDB, peakDB - 30 * dt)
 
-        // Peak hold: sticks for 1.5 s, then falls at 20 dB/s.
+        // Peak hold: sticks for the hold time, then falls at 20 dB/s.
         if instPeakDB >= holdDB {
             holdDB = instPeakDB
             holdAge = 0
         } else {
             holdAge += dt
-            if holdAge > 1.5 {
+            if holdAge > holdSeconds {
                 holdDB = max(instPeakDB, holdDB - 20 * dt)
             }
         }
@@ -133,8 +150,15 @@ final class LevelMeterStore: ObservableObject {
         let gr = gain.right
         var l = left
         var r = right
-        l.update(peak: snap.peakL * gl, sumSq: snap.sumSqL * Double(gl * gl), frames: snap.frames, dt: interval)
-        r.update(peak: snap.peakR * gr, sumSq: snap.sumSqR * Double(gr * gr), frames: snap.frames, dt: interval)
+        let config = MeterConfig.load()
+        l.update(
+            peak: snap.peakL * gl, sumSq: snap.sumSqL * Double(gl * gl), frames: snap.frames, dt: interval,
+            holdSeconds: config.holdSeconds, rmsSeconds: config.rmsSeconds
+        )
+        r.update(
+            peak: snap.peakR * gr, sumSq: snap.sumSqR * Double(gr * gr), frames: snap.frames, dt: interval,
+            holdSeconds: config.holdSeconds, rmsSeconds: config.rmsSeconds
+        )
         left = l
         right = r
 
