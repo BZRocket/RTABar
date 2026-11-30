@@ -21,7 +21,7 @@ it out into its own window.
 ## Install
 
 - This app is unsigned, because I don't want to pay money. I'm not trying to get you to install malware.
-- With that in mind, your computer will be mad at you when you try to open the app. Go to system settings ->     privacy and security, scroll to the bottom, and click "open anyway."
+- With that in mind, your computer will be mad at you when you try to open the app. Go to system settings →     privacy and security, scroll to the bottom, and click "open anyway."
   
 ## Permissions
 
