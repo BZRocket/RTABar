@@ -17,26 +17,12 @@ it out into its own window.
 ## Requirements
 
 - macOS 15 (Sequoia) or later. Intel and Apple silicon.
-- Xcode 16.x
 
-## Build and run
+## Install
 
-1. Open `RTABar.xcodeproj` in Xcode.
-2. Select the RTABar target, then Signing & Capabilities, and choose your
-   team (a free personal team works). Use a bundle identifier of your own.
-3. Hardened Runtime needs **Audio Input** ticked (Resource Access) so macOS
-   can ask for microphone access.
-4. `Info.plist` (next to the `.xcodeproj`) holds the permission descriptions.
-   The target's `INFOPLIST_FILE` build setting points at it.
-5. Press Run (⌘R). The app has no Dock icon; look for the waveform icon in the
-   menu bar.
-
-### Install a release build
-
-Product → Archive → Distribute App → Copy App, then move `RTABar.app` to
-`/Applications`. Sign it with a real team; otherwise macOS may forget the
-audio permissions after each rebuild and Launch at Login may not work.
-
+- This app is unsigned, because I don't want to pay money. I'm not trying to get you to install malware.
+- With that in mind, your computer will be mad at you when you try to open the app. Go to system settings ->     privacy and security, scroll to the bottom, and click "open anyway."
+  
 ## Permissions
 
 - **System / output audio:** macOS asks for system audio recording access
