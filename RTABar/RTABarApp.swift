@@ -1,17 +1,12 @@
-//
-//  RTABarApp.swift
-//  RTABar
-//
-//  Created by Bodhin Zaremba on 11/28/26.
-//
-
 import SwiftUI
 
 @main
 struct RTABarApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
     var body: some Scene {
-        WindowGroup {
-            ContentView()
-        }
+        // All UI is owned by AppDelegate (status item, popover, pop-out window).
+        // SwiftUI still needs at least one scene.
+        Settings { EmptyView() }
     }
 }

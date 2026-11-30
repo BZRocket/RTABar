@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>RTABar analyzes the audio playing on your Mac to draw the spectrum and level meters. Audio is never recorded or stored.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>RTABar needs access to audio input devices (such as BlackHole or your interface) so it can analyze them. Audio is never recorded or stored.</string>
+</dict>
+</plist>
