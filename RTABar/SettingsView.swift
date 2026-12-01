@@ -32,6 +32,7 @@ struct SettingsView: View {
 
     // General
     @AppStorage(SettingsKey.popOutOnTop) private var popOutOnTop = SettingsDefault.popOutOnTop
+    @AppStorage(SettingsKey.refreshRate) private var refreshRate = SettingsDefault.refreshRate
     @State private var launchAtLogin = LoginItem.isEnabled
     @State private var loginMessage: String?
 
@@ -135,6 +136,16 @@ struct SettingsView: View {
             }
         }
 
+        section("Performance") {
+            pickerRow("Refresh rate", selection: $refreshRate, options: [
+                ("10 fps", 10), ("15 fps", 15), ("20 fps", 20), ("30 fps", 30),
+            ])
+            Text("Lower rates use less CPU. The meters and RTA only update while they are on screen.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+
         section("Pop-out window") {
             Toggle("Keep on top of other windows", isOn: $popOutOnTop)
                 .font(.system(size: 13))
@@ -217,6 +228,7 @@ struct SettingsView: View {
 
     private func resetAll() {
         popOutOnTop = SettingsDefault.popOutOnTop
+        refreshRate = SettingsDefault.refreshRate
 
         accentHex = SettingsDefault.accentHex
         meterMinDB = SettingsDefault.meterMinDB
@@ -299,6 +311,7 @@ private struct SwatchRow: View {
                     .help(preset.name)
             }
         }
+        // Room for the selection ring, which sits outside the swatch and would otherwise be clipped.
         .padding(.horizontal, 6)
         .padding(.vertical, 6)
     }

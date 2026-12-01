@@ -46,7 +46,10 @@ final class SpectrumAnalyzer {
     private var imag: [Float]
     private var mags: [Float]
     private var avgMags: [Float]
+    private var diff: [Float]
+    private var next: [Float]
     private var hasAverage = false
+    private var silentSeconds = 0.0
 
     private var currentRate = 0.0
     private var currentBands = -1
@@ -86,6 +89,8 @@ final class SpectrumAnalyzer {
         imag = [Float](repeating: 0, count: size / 2)
         mags = [Float](repeating: 0, count: size / 2)
         avgMags = [Float](repeating: 0, count: size / 2)
+        diff = [Float](repeating: 0, count: size / 2)
+        next = [Float](repeating: 0, count: size / 2)
     }
 
     deinit {
@@ -93,6 +98,7 @@ final class SpectrumAnalyzer {
     }
 
     func reset() {
+        silentSeconds = 0
         hasAverage = false
         for k in 0..<avgMags.count { avgMags[k] = 0 }
         for i in 0..<holdDB.count {
@@ -101,7 +107,8 @@ final class SpectrumAnalyzer {
         }
     }
 
-    func process(ring: SampleRing, sampleRate: Double, dt: Double, config: RTAConfig, gainDB: Float) -> Spectrum {
+    /// Returns nil when there is nothing new to show (long digital silence), so the caller can skip redrawing.
+    func process(ring: SampleRing, sampleRate: Double, dt: Double, config: RTAConfig, gainDB: Float) -> Spectrum? {
         if sampleRate != currentRate || config.bandsPerOctave != currentBands {
             rebuildBands(sampleRate: sampleRate, bandsPerOctave: config.bandsPerOctave)
         }
@@ -111,15 +118,30 @@ final class SpectrumAnalyzer {
         input.withUnsafeMutableBufferPointer { buffer in
             ring.readLatest(into: buffer.baseAddress!, count: buffer.count)
         }
+
+        // After digital silence has fully decayed (levels and peak holds), stop doing any work.
+        var loudest: Float = 0
+        input.withUnsafeBufferPointer { buffer in
+            vDSP_maxmgv(buffer.baseAddress!, 1, &loudest, vDSP_Length(buffer.count))
+        }
+        if loudest == 0 {
+            silentSeconds += dt
+            if silentSeconds > 12.5 { return nil }
+        } else {
+            silentSeconds = 0
+        }
+
         computeMagnitudes()
 
         // Average the power over time (the "response" setting).
         if hasAverage {
             let tau = max(0.005, config.responseSeconds)
-            let alpha = Float(1 - exp(-dt / tau))
-            for k in 0..<avgMags.count {
-                avgMags[k] += (mags[k] - avgMags[k]) * alpha
-            }
+            var alpha = Float(1 - exp(-dt / tau))
+            let half = vDSP_Length(avgMags.count)
+            // avg += (mags - avg) * alpha
+            vDSP_vsub(avgMags, 1, mags, 1, &diff, 1, half)
+            vDSP_vsma(diff, 1, &alpha, avgMags, 1, &next, 1, half)
+            swap(&avgMags, &next)
         } else {
             avgMags = mags
             hasAverage = true

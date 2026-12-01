@@ -9,7 +9,9 @@ import SwiftUI
 final class AppModel: ObservableObject {
     enum Page { case main, sources, settings }
 
-    @Published var page: Page = .main
+    @Published var page: Page = .main {
+        didSet { updateSampling() }
+    }
     @Published var isPoppedOut = false
     @Published private(set) var selection: SourceSelection
     @Published private(set) var status: CaptureStatus = .idle
@@ -100,6 +102,28 @@ final class AppModel: ObservableObject {
         var updated = selection
         updated.channelPair = pair
         setSelection(updated)
+    }
+
+    // MARK: - Visibility
+
+    private var popoverVisible = false
+    private var windowVisible = false
+
+    func setPopoverVisible(_ visible: Bool) {
+        popoverVisible = visible
+        updateSampling()
+    }
+
+    func setWindowVisible(_ visible: Bool) {
+        windowVisible = visible
+        updateSampling()
+    }
+
+    /// The meters and RTA only run while the main page is actually on screen.
+    private func updateSampling() {
+        let active = (popoverVisible || windowVisible) && page == .main
+        meters.setActive(active)
+        rta.setActive(active)
     }
 
     func setMonitorPoint(_ point: MonitorPoint) {

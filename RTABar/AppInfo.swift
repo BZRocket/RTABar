@@ -3,10 +3,10 @@ import Foundation
 /// Facts shown on the About tab. Fill in the two empty strings before you publish.
 enum AppInfo {
     /// e.g. "https://github.com/yourname/RTABar". Leave empty to hide the GitHub buttons.
-    static let repositoryURLString = "https://github.com/BZRocket/RTABar"
+    static let repositoryURLString = ""
 
     /// e.g. your name. Leave empty to show only the license.
-    static let copyrightHolder = "BZRocket"
+    static let copyrightHolder = ""
 
     static let copyrightYear = "2026"
     static let licenseName = "GPL-3.0"

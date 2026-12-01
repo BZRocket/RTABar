@@ -90,14 +90,35 @@ struct MeterChannel: Equatable {
     }
 }
 
-/// Drives the on-screen meters at 30 fps while a panel is visible.
+/// Left/right meter state, published as one value so a frame is one update.
+struct MeterPair: Equatable {
+    var left = MeterChannel()
+    var right = MeterChannel()
+}
+
+/// Something the meter views observe. The store keeps two of these: one updated
+/// every frame for the bars, one a few times a second for the numeric readouts.
+@MainActor
+final class MeterValues: ObservableObject {
+    @Published private(set) var pair = MeterPair()
+
+    func set(_ newValue: MeterPair) {
+        pair = newValue
+    }
+}
+
+/// Drives the on-screen meters while a panel is visible. The timer only runs
+/// while something is on screen, so a hidden app does almost no work.
 @MainActor
 final class LevelMeterStore: ObservableObject {
-    @Published private(set) var left = MeterChannel()
-    @Published private(set) var right = MeterChannel()
     @Published private(set) var isSilent = false
     /// Output-volume gain currently applied to the readings (unity when measuring pre-volume).
     @Published private(set) var gain = OutputGain()
+
+    /// Bars: updated every frame.
+    let bars = MeterValues()
+    /// Numbers next to the bars: updated about 5 times a second.
+    let readouts = MeterValues()
 
     /// Supplies the gain to apply; polled a few times per second while visible.
     var gainProvider: (() -> OutputGain)?
@@ -106,10 +127,11 @@ final class LevelMeterStore: ObservableObject {
     let accumulator = MeterAccumulator()
 
     private var timer: Timer?
-    private var viewers = 0
+    private var state = MeterPair()
     private var silentTime = 0.0
+    private var readoutClock = 0.0
     private var tickCount = 0
-    private let interval = 1.0 / 30.0
+    private var interval = Refresh.interval()
 
     func refreshGain() {
         guard let provider = gainProvider else { return }
@@ -117,12 +139,30 @@ final class LevelMeterStore: ObservableObject {
         if g != gain { gain = g }
     }
 
-    func attach() {
-        viewers += 1
-        guard timer == nil else { return }
-        refreshGain()
-        tickCount = 0
-        _ = accumulator.drain()   // discard anything collected while hidden
+    /// Starts or stops the display timer.
+    func setActive(_ active: Bool) {
+        if active {
+            guard timer == nil else { return }
+            refreshGain()
+            tickCount = 0
+            _ = accumulator.drain()   // discard anything collected while hidden
+            startTimer()
+        } else {
+            guard timer != nil else { return }
+            timer?.invalidate()
+            timer = nil
+            state = MeterPair()
+            bars.set(state)
+            readouts.set(state)
+            silentTime = 0
+            readoutClock = 0
+            isSilent = false
+        }
+    }
+
+    private func startTimer() {
+        timer?.invalidate()
+        interval = Refresh.interval()
         let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
@@ -130,37 +170,34 @@ final class LevelMeterStore: ObservableObject {
         timer = t
     }
 
-    func detach() {
-        viewers = max(0, viewers - 1)
-        guard viewers == 0 else { return }
-        timer?.invalidate()
-        timer = nil
-        left = MeterChannel()
-        right = MeterChannel()
-        silentTime = 0
-        isSilent = false
-    }
-
     private func tick() {
-        if tickCount % 5 == 0 { refreshGain() }   // ~6 Hz
+        guard timer != nil else { return }
+        if tickCount % 5 == 0 { refreshGain() }
         tickCount += 1
+        // Pick up a changed refresh rate about once a second.
+        if tickCount % 20 == 0, Refresh.interval() != interval {
+            startTimer()
+        }
 
         let snap = accumulator.drain()
         let gl = gain.left
         let gr = gain.right
-        var l = left
-        var r = right
         let config = MeterConfig.load()
-        l.update(
+        state.left.update(
             peak: snap.peakL * gl, sumSq: snap.sumSqL * Double(gl * gl), frames: snap.frames, dt: interval,
             holdSeconds: config.holdSeconds, rmsSeconds: config.rmsSeconds
         )
-        r.update(
+        state.right.update(
             peak: snap.peakR * gr, sumSq: snap.sumSqR * Double(gr * gr), frames: snap.frames, dt: interval,
             holdSeconds: config.holdSeconds, rmsSeconds: config.rmsSeconds
         )
-        left = l
-        right = r
+        bars.set(state)
+
+        readoutClock += interval
+        if readoutClock >= 0.2 {
+            readoutClock = 0
+            readouts.set(state)
+        }
 
         if snap.peakL == 0 && snap.peakR == 0 {
             silentTime += interval

@@ -71,8 +71,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         popover.contentViewController?.view.window?.makeKey()
     }
 
+    func popoverDidShow(_ notification: Notification) {
+        model.setPopoverVisible(true)
+    }
+
     func popoverDidClose(_ notification: Notification) {
         lastPopoverClose = Date()
+        model.setPopoverVisible(false)
     }
 
     // MARK: - Pop-out window
@@ -92,6 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         popOutWindow = window
         model.isPoppedOut = true
         window.makeKeyAndOrderFront(nil)
+        model.setWindowVisible(true)
         NSApp.activate()
     }
 
@@ -114,7 +120,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             window.center()
         }
         _ = window.setFrameAutosaveName("RTABarPopOut")
+
+        // Enforce the minimum size, including for a frame restored from an older session.
+        let minFrame = Self.minimumFrameSize(for: window)
+        var frame = window.frame
+        if frame.width < minFrame.width || frame.height < minFrame.height {
+            frame.size.width = max(frame.width, minFrame.width)
+            frame.size.height = max(frame.height, minFrame.height)
+            window.setFrame(frame, display: false)
+        }
+        window.minSize = minFrame
+        window.contentMinSize = NSSize(width: PanelMetrics.minWidth, height: PanelMetrics.minHeight)
         return window
+    }
+
+    private static func minimumFrameSize(for window: NSWindow) -> NSSize {
+        window.frameRect(
+            forContentRect: NSRect(x: 0, y: 0, width: PanelMetrics.minWidth, height: PanelMetrics.minHeight)
+        ).size
+    }
+
+    /// Belt and braces: never let the user drag the window below the minimum size.
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        guard sender === popOutWindow else { return frameSize }
+        let minFrame = Self.minimumFrameSize(for: sender)
+        return NSSize(
+            width: max(frameSize.width, minFrame.width),
+            height: max(frameSize.height, minFrame.height)
+        )
     }
 
     private static func popOutLevel() -> NSWindow.Level {
@@ -127,5 +160,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     func windowWillClose(_ notification: Notification) {
         model.isPoppedOut = false
+        model.setWindowVisible(false)
+    }
+
+    /// Covered by other windows, minimized or on another Space: nothing to draw.
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === popOutWindow else { return }
+        model.setWindowVisible(window.isVisible && window.occlusionState.contains(.visible))
     }
 }

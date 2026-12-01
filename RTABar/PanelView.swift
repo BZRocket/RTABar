@@ -39,20 +39,13 @@ private struct MainPanel: View {
             RTAView(store: model.rta)
                 .frame(maxHeight: .infinity)
 
-            MetersSection(meters: model.meters, accent: accent)
+            MetersSection(store: model.meters, accent: accent)
 
             Divider()
             footer
         }
         .padding(16)
-        .onAppear {
-            model.meters.attach()
-            model.rta.attach()
-        }
-        .onDisappear {
-            model.meters.detach()
-            model.rta.detach()
-        }
+
     }
 
     private var header: some View {
@@ -135,13 +128,13 @@ private struct MainPanel: View {
 }
 
 private struct MetersSection: View {
-    @ObservedObject var meters: LevelMeterStore
+    let store: LevelMeterStore   // not observed here: the bars and readouts observe their own data
     let accent: Color
 
     var body: some View {
         VStack(spacing: 8) {
-            LevelMeterView(label: "L", channel: meters.left, accent: accent)
-            LevelMeterView(label: "R", channel: meters.right, accent: accent)
+            LevelMeterView(label: "L", isLeft: true, bars: store.bars, readouts: store.readouts, accent: accent)
+            LevelMeterView(label: "R", isLeft: false, bars: store.bars, readouts: store.readouts, accent: accent)
         }
     }
 }
