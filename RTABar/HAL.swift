@@ -161,6 +161,41 @@ enum HAL {
         return string(device, kAudioDevicePropertyDeviceUID)
     }
 
+    /// The Core Audio process object for a Unix process ID, or nil if the process
+    /// hasn't registered with the audio system (yet).
+    static func processObject(forPID pid: pid_t) -> AudioObjectID? {
+        var addr = address(kAudioHardwarePropertyTranslatePIDToProcessObject)
+        var pidValue = pid
+        var object = unknownID
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        let status = AudioObjectGetPropertyData(
+            systemObject, &addr, UInt32(MemoryLayout<pid_t>.size), &pidValue, &size, &object
+        )
+        return (status == noErr && object != unknownID) ? object : nil
+    }
+
+    /// Bundle IDs (or PIDs) of every process that is playing audio right now.
+    static func outputtingProcesses() -> [String] {
+        let objects: [AudioObjectID] = getArray(
+            systemObject, kAudioHardwarePropertyProcessObjectList, default: AudioObjectID(0)
+        )
+        var names: [String] = []
+        for object in objects {
+            let running: UInt32 = get(object, kAudioProcessPropertyIsRunningOutput, default: UInt32(0)) ?? 0
+            guard running != 0 else { continue }
+            let bundle = string(object, kAudioProcessPropertyBundleID) ?? ""
+            let pid: Int32 = get(object, kAudioProcessPropertyPID, default: Int32(0)) ?? 0
+            names.append(bundle.isEmpty ? "pid \(pid)" : bundle)
+        }
+        return names.sorted()
+    }
+
+    /// True for aggregate and Multi-Output devices (these can't be nested in another aggregate).
+    static func isAggregate(_ device: AudioObjectID) -> Bool {
+        let transport: UInt32 = get(device, kAudioDevicePropertyTransportType, default: UInt32(0)) ?? 0
+        return transport == UInt32(kAudioDeviceTransportTypeAggregate)
+    }
+
     /// Human-readable form of an OSStatus (four-character code when it is one).
     static func describe(_ status: OSStatus) -> String {
         let n = UInt32(bitPattern: status)

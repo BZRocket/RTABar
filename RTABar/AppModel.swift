@@ -18,6 +18,16 @@ final class AppModel: ObservableObject {
     @Published private(set) var monitorPoint: MonitorPoint
     @Published private(set) var formatSummary = ""
 
+    /// The EQ button: route the selected source through the app instead of only listening.
+    /// Not saved between launches while passthrough is still being tested.
+    @Published private(set) var passthroughWanted = false
+    /// Set while passthrough is really running, e.g. "48 kHz · buffer 512 frames (10.7 ms)".
+    @Published private(set) var passthroughSummary = ""
+    /// Why passthrough isn't running even though it was asked for. Empty otherwise.
+    @Published private(set) var passthroughNote = ""
+    /// A one-line measurement shown a couple of seconds after passthrough starts (testing aid).
+    @Published private(set) var passthroughDiagnostics = ""
+
     let devices = AudioDeviceList()
     let meters = LevelMeterStore()
     let rta = RTAStore()
@@ -45,6 +55,12 @@ final class AppModel: ObservableObject {
 
         devices.onChange = { [weak self] in
             self?.devicesChanged()
+        }
+        engine.onPassthroughTrip = { [weak self] in
+            Task { @MainActor in self?.passthroughTripped() }
+        }
+        engine.onPassthroughDiagnostics = { [weak self] text in
+            Task { @MainActor in self?.passthroughDiagnostics = text }
         }
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
@@ -126,6 +142,25 @@ final class AppModel: ObservableObject {
         rta.setActive(active)
     }
 
+    /// Passthrough needs a specific output or input device, not "System Audio".
+    var passthroughAvailable: Bool {
+        selection.kind != .system
+    }
+
+    func setPassthrough(_ on: Bool) {
+        guard on != passthroughWanted else { return }
+        passthroughWanted = on
+        passthroughNote = ""
+        startCapture()
+    }
+
+    private func passthroughTripped() {
+        guard passthroughWanted else { return }
+        passthroughWanted = false
+        startCapture()
+        passthroughNote = "Passthrough was stopped because the level ran away (a feedback loop?). Your audio is back to normal."
+    }
+
     func setMonitorPoint(_ point: MonitorPoint) {
         guard point != monitorPoint else { return }
         monitorPoint = point
@@ -175,9 +210,15 @@ final class AppModel: ObservableObject {
 
     func startCapture() {
         engine.stop()
+        passthroughSummary = ""
+        passthroughNote = ""
+        passthroughDiagnostics = ""
 
         switch selection.kind {
         case .system:
+            if passthroughWanted {
+                passthroughNote = "Passthrough needs an output or input device selected, not System Audio."
+            }
             let id = devices.defaultOutputID
             begin(.systemTap(clockDeviceID: id == HAL.unknownID ? nil : id))
 
@@ -186,7 +227,7 @@ final class AppModel: ObservableObject {
                 status = .waiting("Waiting for \(selection.name ?? "the selected output")…")
                 return
             }
-            begin(.outputTap(deviceID: device.id))
+            begin(.outputTap(deviceID: device.id), passthrough: passthroughOptions(for: device))
 
         case .inputDevice:
             guard let device = currentDevice(), device.inputChannels > 0 else {
@@ -197,7 +238,7 @@ final class AppModel: ObservableObject {
             requestMicrophone { [weak self] granted in
                 guard let self, self.selection == requested else { return }
                 if granted {
-                    self.begin(.input(deviceID: device.id))
+                    self.begin(.input(deviceID: device.id), passthrough: self.passthroughOptions(for: device))
                 } else {
                     self.status = .failed(
                         "Microphone access is off. Allow RTABar in System Settings → Privacy & Security → Microphone."
@@ -207,21 +248,69 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func begin(_ target: CaptureTarget) {
+    /// Checks that passthrough makes sense for this device and returns where the audio should go.
+    /// Returns nil (with a note explaining why) when it can't or shouldn't run.
+    private func passthroughOptions(for device: AudioDeviceInfo) -> PassthroughOptions? {
+        guard passthroughWanted else { return nil }
+
+        switch selection.kind {
+        case .system:
+            passthroughNote = "Passthrough needs an output or input device selected, not System Audio."
+            return nil
+
+        case .outputDevice:
+            // The audio is played back straight to this device, so Multi-Output devices work
+            // too (untested: tell me what happens).
+            let method = PassthroughMethod(rawValue: UserDefaults.standard.integer(forKey: "passthroughMethod")) ?? .allAudio
+            return PassthroughOptions(method: method, destinationDeviceID: device.id)
+
+        case .inputDevice:
+            // The processed audio plays on the system's default output (where FineTune,
+            // if running, picks it up like any other app).
+            let outputID = devices.defaultOutputID
+            guard outputID != HAL.unknownID,
+                  let output = devices.devices.first(where: { $0.id == outputID }),
+                  output.outputChannels > 0 else {
+                passthroughNote = "There's no default output device to play the processed audio on."
+                return nil
+            }
+            if HAL.isAggregate(outputID) {
+                passthroughNote = "The default output is a Multi-Output or aggregate device, which passthrough can't use yet. Set a real device as the default output."
+                return nil
+            }
+            if output.uid == device.uid && output.transport == UInt32(kAudioDeviceTransportTypeVirtual) {
+                passthroughNote = "\(device.name) is both the input and the default output, so the audio would loop back into itself."
+                return nil
+            }
+            return PassthroughOptions(destinationDeviceID: outputID)
+        }
+    }
+
+    private func begin(_ target: CaptureTarget, passthrough: PassthroughOptions? = nil) {
         do {
             try engine.start(
                 target: target,
                 channelPair: selection.channelPair,
                 accumulator: meters.accumulator,
-                ring: rta.ring
+                ring: rta.ring,
+                passthrough: passthrough
             )
             status = .running
             formatSummary = engine.formatSummary
+            passthroughSummary = engine.passthroughSummary
             rta.reset(sampleRate: engine.sampleRate)
         } catch {
             engine.stop()
             formatSummary = ""
-            status = .failed(error.localizedDescription)
+            passthroughSummary = ""
+            if passthrough != nil {
+                // Don't leave the user without meters: say what went wrong and listen instead.
+                passthroughWanted = false
+                passthroughNote = "Passthrough couldn't start: \(error.localizedDescription)"
+                begin(target)
+            } else {
+                status = .failed(error.localizedDescription)
+            }
         }
     }
 
@@ -269,7 +358,10 @@ final class AppModel: ObservableObject {
             case .outputDevice, .inputDevice:
                 if currentDevice() == nil {
                     engine.stop()
+                    passthroughSummary = ""
                     status = .waiting("\(selection.name ?? "Device") disconnected. Waiting for it to return…")
+                } else if defaultChanged && passthroughWanted && selection.kind == .inputDevice {
+                    startCapture()   // the passthrough destination is the default output
                 }
             }
         case .waiting:

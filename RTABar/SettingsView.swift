@@ -33,6 +33,7 @@ struct SettingsView: View {
     // General
     @AppStorage(SettingsKey.popOutOnTop) private var popOutOnTop = SettingsDefault.popOutOnTop
     @AppStorage(SettingsKey.refreshRate) private var refreshRate = SettingsDefault.refreshRate
+    @AppStorage("passthroughMethod") private var passthroughMethod = 0
     @State private var launchAtLogin = LoginItem.isEnabled
     @State private var loginMessage: String?
 
@@ -141,6 +142,16 @@ struct SettingsView: View {
                 ("10 fps", 10), ("15 fps", 15), ("20 fps", 20), ("30 fps", 30),
             ])
             Text("Lower rates use less CPU. The meters and RTA only update while they are on screen.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+
+        section("Passthrough (testing)") {
+            pickerRow("Capture method", selection: $passthroughMethod, options: [
+                ("All audio", 0), ("This device only", 1),
+            ])
+            Text("Applies the next time you turn EQ on. \"All audio\" captures everything playing on the Mac except RTABar and plays it on the selected output.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

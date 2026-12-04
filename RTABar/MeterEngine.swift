@@ -14,8 +14,10 @@ final class MeterAccumulator: @unchecked Sendable {
 
     private let lock = OSAllocatedUnfairLock(initialState: Snapshot())
 
+    /// Called from the audio thread, so it never waits: if the UI is draining right
+    /// now, this block's numbers are dropped (a few ms of level data).
     func add(peakL: Float, sumSqL: Double, peakR: Float, sumSqR: Double, frames: Int) {
-        lock.withLock { (s: inout Snapshot) in
+        _ = lock.withLockIfAvailable { (s: inout Snapshot) in
             s.peakL = max(s.peakL, peakL)
             s.peakR = max(s.peakR, peakR)
             s.sumSqL += sumSqL

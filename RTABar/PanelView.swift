@@ -87,6 +87,25 @@ private struct MainPanel: View {
                 .help("Measure before or after the output device's volume control. Click to switch.")
             }
 
+            Button {
+                model.setPassthrough(!model.passthroughWanted)
+            } label: {
+                Text("EQ")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(model.passthroughWanted ? Color.black : Color.secondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(
+                        Capsule().fill(model.passthroughWanted ? accent : Color.white.opacity(0.1))
+                    )
+                    .opacity(model.passthroughAvailable ? 1 : 0.4)
+            }
+            .buttonStyle(.plain)
+            .disabled(!model.passthroughAvailable)
+            .help(model.passthroughAvailable
+                ? "Pass this source through RTABar (the EQ will live here). Click to turn on or off."
+                : "Choose an output or input device to use passthrough.")
+
             Spacer()
 
             IconButton(
@@ -108,6 +127,9 @@ private struct MainPanel: View {
                 kind: model.selection.kind,
                 point: model.monitorPoint,
                 format: model.formatSummary,
+                passthrough: model.passthroughSummary,
+                note: model.passthroughNote,
+                diagnostics: model.passthroughDiagnostics,
                 meters: model.meters,
                 onRetry: { model.startCapture() }
             )
@@ -144,6 +166,9 @@ private struct StatusLine: View {
     let kind: SourceSelection.Kind
     let point: MonitorPoint
     let format: String
+    let passthrough: String   // non-empty while passthrough is running
+    let note: String          // why passthrough isn't running, when it was asked for
+    let diagnostics: String   // measurement line while passthrough is being tested
     @ObservedObject var meters: LevelMeterStore
     let onRetry: () -> Void
 
@@ -154,6 +179,22 @@ private struct StatusLine: View {
                 .foregroundStyle(color)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
+
+            if !diagnostics.isEmpty {
+                Text(diagnostics)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if !note.isEmpty {
+                Text(note)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.orange)
+                    .lineLimit(4)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             HStack(spacing: 8) {
                 if case .failed = status {
@@ -199,6 +240,11 @@ private struct StatusLine: View {
                 return kind == .inputDevice
                     ? "No signal on this input."
                     : "No signal. If audio is playing, check System Settings → Privacy & Security → Screen & System Audio Recording."
+            }
+            if !passthrough.isEmpty {
+                var parts = ["Passthrough on (no EQ yet)", passthrough]
+                if kind != .inputDevice { parts.append(levelPointText) }
+                return parts.joined(separator: " · ")
             }
             var parts = ["Listening"]
             if !format.isEmpty { parts.append(format) }

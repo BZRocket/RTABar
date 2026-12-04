@@ -20,7 +20,9 @@ final class SampleRing: @unchecked Sendable {
     /// Appends `count` samples (count must not exceed the ring capacity).
     func write(_ samples: UnsafePointer<Float>, count: Int) {
         guard count > 0, count <= capacity else { return }
-        lock.lock()
+        // The audio thread must never wait on the UI. If the reader holds the lock
+        // right now, drop this block (a few ms of RTA data) instead of blocking.
+        guard lock.try() else { return }
         defer { lock.unlock() }
         let start = writeCount & mask
         let firstChunk = min(count, capacity - start)
